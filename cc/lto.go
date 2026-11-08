@@ -16,7 +16,10 @@ package cc
 
 import (
 	"android/soong/cc/config"
+	"errors"
 	"fmt"
+	"log"
+	"os"
 	"strings"
 
 	"github.com/google/blueprint"
@@ -59,6 +62,7 @@ type LTOProperties struct {
 
 	// Use --lto-O0 flag.
 	Lto_O0 *bool
+	Lto_Instr100 *bool
 }
 
 type lto struct {
@@ -116,11 +120,15 @@ func (lto *lto) flags(ctx ModuleContext, flags Flags) Flags {
 			ltoCFlags = []string{"-flto=thin"}
 		}
 
+		var ltoCOnlyFlags []string
 		var ltoLdFlags []string
 
 		// Do not perform costly LTO optimizations for Eng builds.
 		if Bool(lto.Properties.Lto_O0) || ctx.optimizeForSize() || ctx.Config().Eng() {
 			ltoLdFlags = append(ltoLdFlags, "-Wl,--lto-O0")
+		} else {
+			ltoLdFlags = append(ltoLdFlags,"-Wl,--lto-O3")
+			ltoCOnlyFlags = append(ltoCOnlyFlags, "-O3")
 		}
 
 		if Bool(lto.Properties.Whole_program_vtables) {
@@ -129,21 +137,33 @@ func (lto *lto) flags(ctx ModuleContext, flags Flags) Flags {
 
 		if ctx.Config().IsEnvTrue("USE_THINLTO_CACHE") {
 			// Set appropriate ThinLTO cache policy
+			var cacheDir string
 			cacheDirFormat := "-Wl,--thinlto-cache-dir="
-			cacheDir := android.PathForOutput(ctx, "thinlto-cache").String()
+			if tltoCacheDir := ctx.Config().Getenv("THINLTO_CACHE_DIR"); tltoCacheDir != "" {
+				cacheDir = tltoCacheDir
+				// make sure tltoCacheDir exists
+				if _, err := os.Stat(tltoCacheDir); errors.Is(err, os.ErrNotExist) {
+					err := os.MkdirAll(tltoCacheDir, os.ModePerm)
+					if err != nil {
+						log.Println(err)
+					}
+				}
+			} else {
+				cacheDir = android.PathForOutput(ctx, "thinlto-cache").String()
+			}
 			ltoLdFlags = append(ltoLdFlags, cacheDirFormat+cacheDir)
 
 			// Limit the size of the ThinLTO cache to the lesser of 10% of available
-			// disk space and 10GB.
+			// disk space and 15GB.
 			cachePolicyFormat := "-Wl,--thinlto-cache-policy="
-			policy := "cache_size=10%:cache_size_bytes=10g"
+			policy := "cache_size=10%:cache_size_bytes=15g"
 			ltoLdFlags = append(ltoLdFlags, cachePolicyFormat+policy)
 		}
 
 		// Reduce the inlining threshold for a better balance of binary size and
 		// performance.
-		if !ctx.Darwin() {
-			if ctx.isAfdoCompile(ctx) {
+		if !ctx.Darwin() && !Bool(lto.Properties.Lto_Instr100) {
+			if ctx.isAfdoCompile(ctx) || lto.ThinLTO() {
 				ltoLdFlags = append(ltoLdFlags, "-Wl,-plugin-opt,-import-instr-limit=40")
 			} else {
 				ltoLdFlags = append(ltoLdFlags, "-Wl,-plugin-opt,-import-instr-limit=5")
@@ -170,6 +190,7 @@ func (lto *lto) flags(ctx ModuleContext, flags Flags) Flags {
 		flags.Local.AsFlags = append(flags.Local.AsFlags, ltoCFlags...)
 		flags.Local.LdFlags = append(flags.Local.LdFlags, ltoCFlags...)
 		flags.Local.LdFlags = append(flags.Local.LdFlags, ltoLdFlags...)
+		flags.Local.CFlags = append(flags.Local.CFlags, ltoCOnlyFlags...)
 	}
 	return flags
 }

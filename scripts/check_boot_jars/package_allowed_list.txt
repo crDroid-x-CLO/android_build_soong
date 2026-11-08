@@ -237,9 +237,53 @@ com\.google\.wear\..*
 vendor\.google_clockwork\.displayoffload3
 vendor\.google_clockwork\.displayoffload3\..*
 
+# Lineage adds
+lineageos\.platform
+org\.lineageos\.platform\.internal
+
+# LMODroid adds
+com\.libremobileos\..*
+
+# MTK adds
+com\.mediatek
+com\.mediatek\..*
+mediatek
+mediatek\..*
+vendor\.mediatek
+vendor\.mediatek\..*
+
+# NT adds
+com\.nothing
+com\.nothing\..*
+
+# OPLUS adds
+com\.oplus\..*
+net\.oneplus\..*
+oplus\..*
+vendor\.oplus\..*
+com\.oneplus\..*
+vendor\.oneplus\..*
+
+# QC adds
+com.qualcomm.qti
+com.quicinc.tcmiface
+com.qualcomm.wfd
+com.qualcomm.wfd.service
+org.codeaurora.ims
+org.codeaurora.internal
+qcom.fmradio
+
 ###################################################
 # IFAA Manager used for Alipay and/or WeChat payment
 org\.ifaa\.android\.manager.*
 
 # Lineage HALs
 vendor\.lineage\..*
+
+###################################################
+# Camera Extensions
+com.camera.camera2.extensions.*
+
+###################################################
+# Xiaomi Extensions
+com.xiaomi.extensions.*

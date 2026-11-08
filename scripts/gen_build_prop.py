@@ -28,13 +28,11 @@ TEST_KEY_DIR = "build/make/target/product/security"
 def get_build_variant(product_config):
   if product_config["Eng"]:
     return "eng"
-  elif product_config["Debuggable"]:
-    return "userdebug"
   else:
     return "user"
 
 def get_build_flavor(product_config):
-  build_flavor = product_config["DeviceProduct"] + "-" + get_build_variant(product_config)
+  build_flavor = product_config["DeviceName"] + "-" + get_build_variant(product_config)
   if "address" in product_config.get("SanitizeDevice", []) and "_asan" not in build_flavor:
     build_flavor += "_asan"
   return build_flavor
@@ -109,15 +107,16 @@ def parse_args():
   config["BuildVersionTags"] = build_version_tags
 
   raw_date = args.date_file.read().strip()
-  config["Date"] = subprocess.check_output(["date", "-d", f"@{raw_date}"], text=True).strip()
-  config["DateUtc"] = subprocess.check_output(["date", "-d", f"@{raw_date}", "+%s"], text=True).strip()
+  config["Date"] = subprocess.check_output(["date", "-ud", f"@{raw_date}"], text=True).strip()
+  config["DateUtc"] = subprocess.check_output(["date", "-ud", f"@{raw_date}", "+%s"], text=True).strip()
 
   # build_desc is human readable strings that describe this build. This has the same info as the
   # build fingerprint.
   # e.g. "aosp_cf_x86_64_phone-userdebug VanillaIceCream MAIN eng.20240319.143939 test-keys"
-  config["BuildDesc"] = f"{config['DeviceProduct']}-{config['BuildVariant']} " \
+  config["BuildDesc"] = f"{config['DeviceName']}-{config['BuildVariant']} " \
                         f"{config['Platform_version_name']} {config['BuildId']} " \
                         f"{config['BuildNumber']} {config['BuildVersionTags']}"
+  config["BuildSystemDesc"] = config["BuildDesc"]
 
   config["PlatformPreviewSdkFingerprint"] = args.platform_preview_sdk_fingerprint_file.read().strip()
 
@@ -131,6 +130,15 @@ def parse_args():
     config["BuildNumber"] = config["DateUtc"]
 
   override_config(config)
+  # If only BuildFingerprint was overridden, keep the system partition in sync
+  # unless the device overrode BuildSystemFingerprint itself.
+  overrides = config.get("PRODUCT_BUILD_PROP_OVERRIDES", [])
+  if any(v.startswith("BuildFingerprint=") for v in overrides) \
+          and not any(v.startswith("BuildSystemFingerprint=") for v in overrides):
+      config["BuildSystemFingerprint"] = config["BuildFingerprint"]
+  if any(v.startswith("BuildDesc=") for v in overrides) \
+          and not any(v.startswith("BuildSystemDesc=") for v in overrides):
+      config["BuildSystemDesc"] = config["BuildDesc"]
   if args.partition == "system":
     config['ProductBrand'] = config['SystemBrand']
     config['DeviceName'] = config['SystemDevice']
@@ -158,7 +166,7 @@ def generate_common_build_props(args):
   print(f"ro.product.{partition}.device={config['DeviceName']}")
   print(f"ro.product.{partition}.manufacturer={config['ProductManufacturer']}")
   print(f"ro.product.{partition}.model={config['ProductModel']}")
-  print(f"ro.product.{partition}.name={config['DeviceProduct']}")
+  print(f"ro.product.{partition}.name={config['DeviceName']}")
 
   if partition != "system":
     if config["ProductModelForAttestation"]:
@@ -211,6 +219,9 @@ def generate_build_info(args):
 
   config = args.config
   build_flags = config["BuildFlags"]
+  partition = args.partition
+
+  print(f"ro.build.fingerprint?={config['BuildFingerprint']}")
 
   print(f"ro.build.fingerprint?={config['BuildFingerprint']}")
 
@@ -258,6 +269,7 @@ def generate_build_info(args):
   print(f"ro.build.flavor={config['BuildFlavor']}")
 
   print(f"ro.lineage.device={config['LineageDevice']}")
+  print(f"ro.crdroid.device={config['LineageDevice']}")
 
   # These values are deprecated, use "ro.product.cpu.abilist"
   # instead (see below).
@@ -272,7 +284,10 @@ def generate_build_info(args):
   print(f"ro.wifi.channels={' '.join(config['ProductDefaultWifiChannels'])}")
 
   print(f"# Do not try to parse description or thumbprint")
-  print(f"ro.build.description?={config['BuildDesc']}")
+  if partition == "system":
+    print(f"ro.build.description?={config['BuildSystemDesc']}")
+  else:
+    print(f"ro.build.description?={config['BuildDesc']}")
   if "BuildThumbprint" in config:
     print(f"ro.build.thumbprint={config['BuildThumbprint']}")
 
